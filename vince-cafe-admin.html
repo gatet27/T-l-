@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,user-scalable=no">
+<title>Vince Café — Contrôle</title>
+<style>
+:root{--blue:#1677d2;--blue-dark:#075da9;--blue-light:#eaf4ff;--blue-soft:#f4f9fe;--blue-border:#cfe3f7;--background:#f7f9fc;--white:#fff;--text:#25313d;--muted:#7d8995;--border:#e2e8ee;--green:#16835b;--green-light:#eaf8f1}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+html,body{min-height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Helvetica,Arial,sans-serif;background:var(--background);color:var(--text)}
+body{padding:24px}.container{width:min(720px,100%);margin:auto}
+.brand{text-align:center;margin:18px 0 28px}.logo{width:70px;height:70px;border-radius:22px;background:var(--blue-light);display:flex;align-items:center;justify-content:center;font-size:34px;margin:0 auto 14px}.brand h1{font-size:30px;letter-spacing:-1px}.brand p{margin-top:6px;color:var(--muted)}
+.card{background:#fff;border:1px solid var(--border);border-radius:28px;padding:28px;box-shadow:0 18px 60px rgba(41,82,122,.08)}
+.hidden{display:none!important}.field{margin-bottom:15px}.field label{display:block;font-size:13px;font-weight:700;color:var(--muted);margin-bottom:7px}.field input{width:100%;padding:15px 16px;border:1px solid var(--border);border-radius:14px;outline:0;background:#fbfcfd}.field input:focus{border-color:var(--blue)}
+.button{width:100%;padding:17px 20px;border-radius:16px;border:0;font-weight:800;cursor:pointer}.primary{background:var(--blue);color:#fff}.stop{background:var(--blue);color:#fff}.start{background:var(--green);color:#fff}.secondary{background:var(--blue-soft);color:var(--blue);border:1px solid var(--blue-border)}.button:disabled{opacity:.55;cursor:default}
+.message{margin-top:13px;padding:13px 15px;border-radius:13px;font-size:14px;line-height:1.45}.error{background:#fff1f1;color:#9b3030}.success{background:var(--green-light);color:var(--green)}
+.status-card{text-align:center}.status-label{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:1.5px;font-weight:800}.status-dot{width:15px;height:15px;border-radius:50%;display:inline-block;vertical-align:-2px;margin-right:8px;background:#2995df}.status-dot.off{background:#1677d2}.status{font-size:28px;font-weight:850;margin-top:10px}.status-info{color:var(--muted);margin-top:8px}.action{margin-top:25px}.logout{margin-top:12px}.small{font-size:12px;color:var(--muted);text-align:center;margin-top:18px}
+</style>
+</head>
+<body>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<div class="container">
+  <div class="brand">
+    <div class="logo">☕</div>
+    <h1>Vince Café</h1>
+    <p>Contrôle de la machine</p>
+  </div>
+
+  <div id="loginCard" class="card">
+    <div class="field">
+      <label for="email">E-mail</label>
+      <input id="email" type="email" autocomplete="username" placeholder="Votre e-mail">
+    </div>
+    <div class="field">
+      <label for="password">Mot de passe</label>
+      <input id="password" type="password" autocomplete="current-password" placeholder="Votre mot de passe">
+    </div>
+    <button id="loginButton" class="button primary">Se connecter</button>
+    <div id="loginMessage" class="message hidden"></div>
+  </div>
+
+  <div id="controlCard" class="card status-card hidden">
+    <div class="status-label">État de la machine</div>
+    <div class="status"><span id="statusDot" class="status-dot"></span><span id="statusText">Chargement…</span></div>
+    <div id="statusInfo" class="status-info">Synchronisation en temps réel</div>
+    <div class="action">
+      <button id="stopButton" class="button stop">ARRÊTER LA MACHINE</button>
+      <button id="startButton" class="button start hidden">REMETTRE EN SERVICE</button>
+    </div>
+    <div class="logout"><button id="logoutButton" class="button secondary">Se déconnecter</button></div>
+  </div>
+  <div class="small">Vince Café · panneau de contrôle privé</div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://ucizqbocvzshfkhbilbq.supabase.co";
+const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_nOxyO7Mh3i1ZemwnKImcg_abb6SWpi";
+const MACHINE_TABLE = "Machine_status";
+const MACHINE_ID = 1;
+
+const supabaseClient = window.supabase.createClient(SUPABASE_URL,SUPABASE_PUBLISHABLE_KEY);
+
+const loginCard=document.getElementById("loginCard");
+const controlCard=document.getElementById("controlCard");
+const loginButton=document.getElementById("loginButton");
+const logoutButton=document.getElementById("logoutButton");
+const loginMessage=document.getElementById("loginMessage");
+const stopButton=document.getElementById("stopButton");
+const startButton=document.getElementById("startButton");
+const statusText=document.getElementById("statusText");
+const statusInfo=document.getElementById("statusInfo");
+const statusDot=document.getElementById("statusDot");
+let channel=null;
+
+function showMessage(text,type="error"){
+  loginMessage.textContent=text;
+  loginMessage.className="message "+type;
+}
+function setStatus(running){
+  if(running){
+    statusDot.classList.remove("off");
+    statusText.textContent="Machine en service";
+    statusInfo.textContent="La borne Vince Café est disponible.";
+    stopButton.classList.remove("hidden");
+    startButton.classList.add("hidden");
+  }else{
+    statusDot.classList.add("off");
+    statusText.textContent="Machine en panne";
+    statusInfo.textContent="La borne est bloquée jusqu'à sa remise en service.";
+    stopButton.classList.add("hidden");
+    startButton.classList.remove("hidden");
+  }
+}
+async function loadStatus(){
+  const {data,error}=await supabaseClient.from(MACHINE_TABLE).select("is_running").eq("id",MACHINE_ID).single();
+  if(error){statusInfo.textContent="Erreur de lecture : "+error.message;console.error(error);return;}
+  setStatus(data.is_running);
+}
+function subscribe(){
+  if(channel)return;
+  channel=supabaseClient.channel("vince-cafe-admin-status")
+    .on("postgres_changes",{event:"UPDATE",schema:"public",table:MACHINE_TABLE,filter:"id=eq.1"},
+      payload=>setStatus(payload.new.is_running))
+    .subscribe(status=>console.log("Realtime:",status));
+}
+async function showControl(){
+  loginCard.classList.add("hidden");
+  controlCard.classList.remove("hidden");
+  await loadStatus();
+  subscribe();
+}
+async function login(){
+  const email=document.getElementById("email").value.trim();
+  const password=document.getElementById("password").value;
+  if(!email||!password){showMessage("Renseigne ton e-mail et ton mot de passe.");return;}
+  loginButton.disabled=true;
+  loginButton.textContent="Connexion…";
+  loginMessage.classList.add("hidden");
+
+  const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
+
+  loginButton.disabled=false;
+  loginButton.textContent="Se connecter";
+
+  if(error){
+    console.error("Supabase login error:",error);
+    showMessage("Erreur Supabase : "+error.message);
+    return;
+  }
+  if(!data.session){
+    showMessage("Connexion non établie : aucune session reçue.");
+    return;
+  }
+  await showControl();
+}
+loginButton.addEventListener("click",login);
+document.getElementById("password").addEventListener("keydown",e=>{if(e.key==="Enter")login();});
+
+async function updateMachine(isRunning){
+  stopButton.disabled=true;
+  startButton.disabled=true;
+  statusInfo.textContent="Modification en cours…";
+  const {error}=await supabaseClient.from(MACHINE_TABLE).update({is_running:isRunning}).eq("id",MACHINE_ID);
+  stopButton.disabled=false;
+  startButton.disabled=false;
+  if(error){statusInfo.textContent="Erreur : "+error.message;console.error(error);return;}
+  setStatus(isRunning);
+}
+stopButton.addEventListener("click",()=>updateMachine(false));
+startButton.addEventListener("click",()=>updateMachine(true));
+
+logoutButton.addEventListener("click",async()=>{
+  if(channel){await supabaseClient.removeChannel(channel);channel=null;}
+  await supabaseClient.auth.signOut();
+  controlCard.classList.add("hidden");
+  loginCard.classList.remove("hidden");
+});
+
+supabaseClient.auth.onAuthStateChange((event)=>{
+  if(event==="SIGNED_OUT"){
+    controlCard.classList.add("hidden");
+    loginCard.classList.remove("hidden");
+  }
+});
+
+(async()=>{
+  const {data}=await supabaseClient.auth.getSession();
+  if(data.session)await showControl();
+})();
+</script>
+</body>
+</html>
